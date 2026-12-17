@@ -1,0 +1,74 @@
+name: Build & Package Android APK
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    name: Build Web & Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 2. Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 3. Setup Java 21 (JDK)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: 4. Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 5. Install Dependencies & Build Web Game
+        run: |
+          npm install
+          npm run build
+
+      - name: 6. Prepare Capacitor Android Project
+        run: |
+          npm install --save-dev @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: 7. Build Debug APK with Gradle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: 8. Locate & Copy APK
+        run: |
+          APK_FILE=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -n "$APK_FILE" ] && [ -f "$APK_FILE" ]; then
+            mkdir -p release-output
+            cp "$APK_FILE" release-output/TikiIsland2D-debug.apk
+            echo "APK ready: release-output/TikiIsland2D-debug.apk"
+          else
+            echo "Error: APK file not found!"
+            exit 1
+          fi
+
+      - name: 9. Upload APK Artifact for Download
+        uses: actions/upload-artifact@v4
+        with:
+          name: TikiIsland2D-Android-APK
+          path: release-output/TikiIsland2D-debug.apk
+          retention-days: 30
+          if-no-files-found: error
